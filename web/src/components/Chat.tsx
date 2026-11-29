@@ -42,7 +42,7 @@ export default function Chat() {
               >
                 <span className="truncate font-serif text-lg">{c.title}</span>
                 <span className="min-w-4 flex-1 border-b-2 border-dotted border-ink/25" />
-                <span className="font-pencil text-sm text-pencil">{shortDate(c.created_at)}</span>
+                <span className="shrink-0 whitespace-nowrap font-pencil text-sm text-pencil">{shortDate(c.created_at)}</span>
               </button>
             </li>
           ))}
