@@ -91,11 +91,11 @@ export default function Chat() {
               {chat.messages.map((m, i) => (
                 <Line key={i} by={m.role}>
                   {m.role === "tutor" ? (
-                    <p className="font-hand text-[1.75rem] leading-8">
+                    <p className="whitespace-pre-line font-hand text-[1.75rem] leading-8">
                       <Written msg={m} onWrite={toBottom} />
                     </p>
                   ) : (
-                    <p className="font-pencil text-xl leading-8 text-pencil">{m.text}</p>
+                    <p className="whitespace-pre-line font-pencil text-xl leading-8 text-pencil">{m.text}</p>
                   )}
                 </Line>
               ))}
@@ -112,7 +112,7 @@ export default function Chat() {
         </div>
 
         <div className="px-6 pt-3 pb-6 sm:pl-24">
-          {chat.error && <p role="alert" className="mb-2 font-hand text-xl text-[#a3123a]">Chat history isn&apos;t saving: {chat.error}</p>}
+          {chat.error && <p role="alert" className="mb-2 font-hand text-xl text-[#a3123a]">{chat.error}</p>}
           {chat.ended ? (
             <div className="flex flex-wrap items-center gap-4">
               <p className="font-hand text-2xl text-ink">This chat has ended.</p>

@@ -7,16 +7,23 @@ import { ensureUser, supabase } from "@/lib/supabase";
 export type Msg = { role: "user" | "tutor"; text: string; fresh?: boolean };
 export type Conversation = { id: string; title: string; ended_at: string | null; created_at: string };
 
-// shortcut: canned replies stand in for the tutor, replace with the Claude API call in the next milestone
-function tutorReply(text: string, isFirst: boolean) {
-  return isFirst
-    ? `Good goal. Before I build your path for “${text}”, tell me where you're starting from: have you studied anything close to this before?`
-    : "Live teaching isn't connected yet. This preview shows the chat design; the tutor arrives in the next milestone.";
+// Asks the server route, which holds the model key.
+async function tutorReply(messages: Msg[], signal: AbortSignal) {
+  const res = await fetch("/api/tutor", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages: messages.map(({ role, text }) => ({ role, text })) }),
+    signal,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.text) throw new Error(data?.error ?? "acharya.ai couldn't reply. Try again.");
+  return data.text as string;
 }
 
 const FAREWELL = "Goodbye, and well done today. Start a new chat whenever you want to keep learning.";
 
 const errorText = (e: unknown) => (e as { message?: string })?.message ?? String(e);
+const historyError = (e: unknown) => `Chat history isn't saving: ${errorText(e)}`;
 
 export function useChat() {
   const db = supabase;
@@ -30,14 +37,14 @@ export function useChat() {
   // refs, because end() can be clicked while send() is still awaiting the database
   const idRef = useRef<string | null>(null);
   const stopped = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pending = useRef<AbortController>(undefined);
 
   useEffect(() => {
     if (!db) return;
     ensureUser()
       .then(() => db.from("conversations").select("id, title, ended_at, created_at").order("created_at", { ascending: false }))
-      .then(({ data, error }) => (error ? setError(error.message) : setHistory(data)))
-      .catch((e) => setError(errorText(e)));
+      .then(({ data, error }) => (error ? setError(historyError(error)) : setHistory(data)))
+      .catch((e) => setError(historyError(e)));
   }, [db]);
 
   const setId = (id: string | null) => {
@@ -53,13 +60,13 @@ export function useChat() {
   const markEnded = (id: string) => {
     const ended_at = new Date().toISOString();
     setHistory((h) => h.map((c) => (c.id === id ? { ...c, ended_at } : c)));
-    db!.from("conversations").update({ ended_at }).eq("id", id).then(({ error }) => error && setError(error.message));
+    db!.from("conversations").update({ ended_at }).eq("id", id).then(({ error }) => error && setError(historyError(error)));
   };
 
   // Stops a pending reply and closes the chat for good.
   const end = () => {
     stopped.current = true;
-    clearTimeout(timer.current);
+    pending.current?.abort();
     setTyping(false);
     setEnded(true);
     if (db && idRef.current) markEnded(idRef.current);
@@ -68,14 +75,15 @@ export function useChat() {
   // Cancels anything in flight before switching to another chat.
   const leave = () => {
     stopped.current = true;
-    clearTimeout(timer.current);
+    pending.current?.abort();
     setTyping(false);
   };
 
   const send = async (text: string) => {
-    const isFirst = !messages.some((m) => m.role === "user");
     const userMsg: Msg = { role: "user", text };
+    const conversation = [...messages, userMsg];
     stopped.current = false;
+    setError("");
     setMessages((m) => [...m, userMsg]);
     setTyping(true);
 
@@ -93,26 +101,40 @@ export function useChat() {
         }
         await save(id!, userMsg);
       } catch (e) {
-        setError(errorText(e));
+        setError(historyError(e));
       }
     }
     if (stopped.current) return;
 
-    timer.current = setTimeout(() => {
-      const bye = isGoodbye(text);
-      const reply: Msg = { role: "tutor", text: bye ? FAREWELL : tutorReply(text, isFirst), fresh: true };
-      setMessages((m) => [...m, reply]);
-      setTyping(false);
-      if (db && id) save(id, reply).catch((e) => setError(errorText(e)));
-      if (bye) end();
-    }, 900);
+    // goodbyes are answered here, so they don't use up the model's free requests
+    const bye = isGoodbye(text);
+    let replyText = FAREWELL;
+    if (!bye) {
+      pending.current = new AbortController();
+      try {
+        replyText = await tutorReply(conversation, pending.current.signal);
+      } catch (e) {
+        if (!stopped.current) {
+          setError(errorText(e));
+          setTyping(false);
+        }
+        return;
+      }
+      if (stopped.current) return;
+    }
+
+    const reply: Msg = { role: "tutor", text: replyText, fresh: true };
+    setMessages((m) => [...m, reply]);
+    setTyping(false);
+    if (db && id) save(id, reply).catch((e) => setError(historyError(e)));
+    if (bye) end();
   };
 
   const open = async (c: Conversation) => {
     if (!db) return;
     leave();
     const { data, error } = await db.from("messages").select("role, text").eq("conversation_id", c.id).order("id");
-    if (error) return setError(error.message);
+    if (error) return setError(historyError(error));
     setMessages(data as Msg[]);
     setId(c.id);
     setEnded(!!c.ended_at);
