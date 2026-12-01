@@ -5,6 +5,9 @@ import { ArrowUp, Feather, LogIn, SquarePen, X } from "lucide-react";
 import Flame from "@/components/Flame";
 import { useChat, type Msg } from "@/lib/useChat";
 
+// shortcut: hidden until Google sign-in is enabled in Supabase; set to true to show it
+const GOOGLE_SIGN_IN = false;
+
 const SUGGESTIONS = ["Learn Node.js from scratch", "Understand recursion", "Get ready for calculus", "Start learning Spanish"];
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
@@ -30,7 +33,7 @@ export default function Chat() {
             <SquarePen className="size-4" /> New chat
           </button>
         </div>
-        {chat.user && !chat.user.is_anonymous ? (
+        {GOOGLE_SIGN_IN && (chat.user && !chat.user.is_anonymous ? (
           <p className="flex flex-wrap items-baseline gap-x-3 font-pencil text-base text-pencil">
             Signed in as {chat.user.user_metadata.full_name ?? chat.user.email}
             <button onClick={chat.signOut} className="text-ink underline underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-ink">
@@ -47,7 +50,7 @@ export default function Chat() {
               <LogIn className="size-4" /> Sign in with Google
             </button>
           </div>
-        )}
+        ))}
         <ul className="space-y-1">
           {chat.history.length === 0 && <li className="font-pencil text-lg text-pencil">Your chats appear here once you start one.</li>}
           {chat.history.map((c) => (

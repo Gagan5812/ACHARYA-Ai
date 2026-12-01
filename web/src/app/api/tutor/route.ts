@@ -16,6 +16,8 @@ How you teach:
 
 type Turn = { role: "user" | "tutor"; text: string };
 
+const debug = process.env.NODE_ENV === "development";
+
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 export async function POST(req: Request) {
@@ -36,10 +38,13 @@ export async function POST(req: Request) {
   let recent = (turns as Turn[]).slice(-CONTEXT_TURNS);
   recent = recent.slice(Math.max(0, recent.findIndex((t) => t.role === "user")));
 
-  const request = JSON.stringify({
+  const payload = {
     systemInstruction: { parts: [{ text: SYSTEM }] },
     contents: recent.map((t) => ({ role: t.role === "user" ? "user" : "model", parts: [{ text: t.text }] })),
-  });
+  };
+  const request = JSON.stringify(payload);
+  // `npm run dev` only: print exactly what Google receives, in the terminal running the app
+  if (debug) console.log("\n──── Sent to Gemini ────\n" + JSON.stringify(payload, null, 2));
 
   let busy = false;
   for (const model of MODELS) {
@@ -52,10 +57,12 @@ export async function POST(req: Request) {
 
     // timed out, overloaded or rate-limited: try the next model
     if (!res || res.status === 429 || res.status === 503) {
+      if (debug) console.log(`\n──── ${model} skipped: ${res ? `HTTP ${res.status}` : "timed out"}, trying the next model ────`);
       busy ||= res?.status === 429;
       continue;
     }
     const data = await res.json().catch(() => null);
+    if (debug) console.log(`\n──── Gemini replied (${model}, HTTP ${res.status}) ────\n` + JSON.stringify(data, null, 2));
     if (!res.ok) return fail(`The model returned an error: ${data?.error?.message ?? res.status}`, 502);
 
     const parts: { text?: string; thought?: boolean }[] = data?.candidates?.[0]?.content?.parts ?? [];
