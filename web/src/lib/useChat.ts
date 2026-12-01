@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { CONTEXT_TURNS } from "@/lib/context";
 import { isGoodbye } from "@/lib/goodbye";
-import { ensureUser, supabase } from "@/lib/supabase";
+import type { User } from "@supabase/supabase-js";
+import { ensureUser, finishSignIn, signInWithGoogle, signOut, supabase } from "@/lib/supabase";
 
 export type Msg = { role: "user" | "tutor"; text: string; fresh?: boolean };
 export type Conversation = { id: string; title: string; ended_at: string | null; created_at: string };
@@ -12,7 +14,7 @@ async function tutorReply(messages: Msg[], signal: AbortSignal) {
   const res = await fetch("/api/tutor", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages: messages.map(({ role, text }) => ({ role, text })) }),
+    body: JSON.stringify({ messages: messages.slice(-CONTEXT_TURNS).map(({ role, text }) => ({ role, text })) }),
     signal,
   });
   const data = await res.json().catch(() => null);
@@ -34,6 +36,7 @@ export function useChat() {
   const [history, setHistory] = useState<Conversation[]>([]);
   const [error, setError] = useState("");
   const [ended, setEnded] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
   // refs, because end() can be clicked while send() is still awaiting the database
   const idRef = useRef<string | null>(null);
   const stopped = useRef(false);
@@ -41,11 +44,37 @@ export function useChat() {
 
   useEffect(() => {
     if (!db) return;
-    ensureUser()
-      .then(() => db.from("conversations").select("id, title, ended_at, created_at").order("created_at", { ascending: false }))
-      .then(({ data, error }) => (error ? setError(historyError(error)) : setHistory(data)))
-      .catch((e) => setError(historyError(e)));
+    const load = () =>
+      db
+        .from("conversations")
+        .select("id, title, ended_at, created_at")
+        .order("created_at", { ascending: false })
+        .then(({ data, error }) => (error ? setError(historyError(error)) : setHistory(data)));
+
+    finishSignIn()
+      .then(async (backFromGoogle) => {
+        await ensureUser();
+        await load();
+        if (backFromGoogle) document.getElementById("chat")?.scrollIntoView();
+      })
+      .catch((e) => setError(errorText(e)));
+
+    const { data } = db.auth.onAuthStateChange((event, session) => {
+      setUser(session?.user ?? null);
+      // deferred: supabase must not be called from inside this callback
+      if (event === "SIGNED_IN") setTimeout(load);
+      if (event === "SIGNED_OUT") {
+        idRef.current = null;
+        setConversationId(null);
+        setMessages([]);
+        setHistory([]);
+        setEnded(false);
+      }
+    });
+    return () => data.subscription.unsubscribe();
   }, [db]);
+
+  const signIn = () => signInWithGoogle().catch((e) => setError(`Google sign-in didn't start: ${errorText(e)}`));
 
   const setId = (id: string | null) => {
     idRef.current = id;
@@ -147,5 +176,5 @@ export function useChat() {
     setEnded(false);
   };
 
-  return { messages, typing, send, reset, open, end, ended, history, conversationId, error };
+  return { messages, typing, send, reset, open, end, ended, history, conversationId, error, user, signIn, signOut };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Feather, SquarePen, X } from "lucide-react";
+import { ArrowUp, Feather, LogIn, SquarePen, X } from "lucide-react";
 import Flame from "@/components/Flame";
 import { useChat, type Msg } from "@/lib/useChat";
 
@@ -30,6 +30,24 @@ export default function Chat() {
             <SquarePen className="size-4" /> New chat
           </button>
         </div>
+        {chat.user && !chat.user.is_anonymous ? (
+          <p className="flex flex-wrap items-baseline gap-x-3 font-pencil text-base text-pencil">
+            Signed in as {chat.user.user_metadata.full_name ?? chat.user.email}
+            <button onClick={chat.signOut} className="text-ink underline underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-ink">
+              Sign out
+            </button>
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="font-pencil text-base text-pencil">Sign in to keep your chats on every device.</p>
+            <button
+              onClick={chat.signIn}
+              className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-ink px-4 py-1.5 text-sm text-paper hover:bg-ink/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              <LogIn className="size-4" /> Sign in with Google
+            </button>
+          </div>
+        )}
         <ul className="space-y-1">
           {chat.history.length === 0 && <li className="font-pencil text-lg text-pencil">Your chats appear here once you start one.</li>}
           {chat.history.map((c) => (

@@ -1,3 +1,5 @@
+import { CONTEXT_TURNS } from "@/lib/context";
+
 // Free-tier Gemini models, tried in order: free models are often "busy", so a busy one falls through to the next.
 const MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"];
 
@@ -22,15 +24,16 @@ export async function POST(req: Request) {
 
   const body = await req.json().catch(() => null);
   const turns: unknown = body?.messages;
+  // the app sends at most CONTEXT_TURNS; the cap only guards against oversized requests from elsewhere
   const valid =
     Array.isArray(turns) &&
     turns.length > 0 &&
     turns.length <= 200 &&
-    turns.every((t) => (t?.role === "user" || t?.role === "tutor") && typeof t.text === "string" && t.text.length <= 4000);
-  if (!valid) return fail("That message couldn't be sent. Keep each message under 4,000 characters.", 400);
+    turns.every((t) => (t?.role === "user" || t?.role === "tutor") && typeof t.text === "string");
+  if (!valid) return fail("That conversation couldn't be sent. Refresh the page and try again.", 400);
+  if ((turns as Turn[]).some((t) => t.text.length > 4000)) return fail("That message is too long. Keep each message under 4,000 characters.", 400);
 
-  // shortcut: only the last 30 turns are sent, to stay inside free-tier token limits; summarise older turns when lessons get long
-  let recent = (turns as Turn[]).slice(-30);
+  let recent = (turns as Turn[]).slice(-CONTEXT_TURNS);
   recent = recent.slice(Math.max(0, recent.findIndex((t) => t.role === "user")));
 
   const request = JSON.stringify({
