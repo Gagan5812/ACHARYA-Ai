@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, Feather, LogIn, SquarePen, X } from "lucide-react";
+import Diagram from "@/components/Diagram";
 import Flame from "@/components/Flame";
 import { useChat, type Msg } from "@/lib/useChat";
 
 // shortcut: hidden until Google sign-in is enabled in Supabase; set to true to show it
 const GOOGLE_SIGN_IN = false;
+
+// how fast replies are "written": 0.08 letters per millisecond, about 80 a second
+const LETTERS_PER_MS = 0.08;
 
 const SUGGESTIONS = ["Learn Node.js from scratch", "Understand recursion", "Get ready for calculus", "Start learning Spanish"];
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -73,7 +77,14 @@ export default function Chat() {
       {/* Right page: the conversation, written on ruled paper */}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <header className="flex items-center gap-4 px-6 pt-5 pb-2 sm:pl-24 lg:pt-10">
-          <h3 className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold text-ink">{title}</h3>
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate font-serif text-2xl font-semibold text-ink">{title}</h3>
+            {chat.roadmap && (
+              <p className="truncate font-pencil text-base text-pencil">
+                Phase {chat.roadmap.number}: {chat.roadmap.title}, {chat.roadmap.done.length} of {chat.roadmap.topics.length} topics done
+              </p>
+            )}
+          </div>
           {chat.messages.length > 0 && !chat.ended && (
             <button
               onClick={chat.end}
@@ -88,7 +99,8 @@ export default function Chat() {
           {/* the red margin line; who wrote each line sits to its left */}
           <div className="pointer-events-none absolute inset-y-0 left-14 w-px bg-margin sm:left-20" />
           <div ref={scroller} className="ruled h-full overflow-y-auto py-8 pr-6 pl-18 sm:pl-24">
-            <div className="max-w-2xl">
+            {/* wide enough for a diagram beside the writing; the writing itself stays at a readable width */}
+            <div className="max-w-6xl">
               {chat.messages.length === 0 && (
                 <>
                   <Line by="tutor">
@@ -112,11 +124,15 @@ export default function Chat() {
               {chat.messages.map((m, i) => (
                 <Line key={i} by={m.role}>
                   {m.role === "tutor" ? (
-                    <p className="whitespace-pre-line font-hand text-[1.75rem] leading-8">
-                      <Written msg={m} onWrite={toBottom} />
-                    </p>
+                    <div className="grid gap-x-12 gap-y-6 xl:grid-cols-[minmax(0,42rem)_minmax(16rem,1fr)] xl:items-start">
+                      <p className="whitespace-pre-line font-hand text-[1.75rem] leading-8">
+                        <Written msg={m} onWrite={toBottom} />
+                      </p>
+                      {/* the pen starts drawing once the text is written */}
+                      {m.diagram && <Diagram data={m.diagram} animate={!!m.fresh} drawAfter={m.fresh ? m.text.length / LETTERS_PER_MS : 0} />}
+                    </div>
                   ) : (
-                    <p className="whitespace-pre-line font-pencil text-xl leading-8 text-pencil">{m.text}</p>
+                    <p className="max-w-2xl whitespace-pre-line font-pencil text-xl leading-8 text-pencil">{m.text}</p>
                   )}
                 </Line>
               ))}
@@ -176,7 +192,7 @@ function Written({ msg, onWrite }: { msg: Msg; onWrite: () => void }) {
     if (done) return;
     const start = performance.now();
     const t = setInterval(() => {
-      setShown(Math.min(msg.text.length, Math.floor((performance.now() - start) * 0.08)));
+      setShown(Math.min(msg.text.length, Math.floor((performance.now() - start) * LETTERS_PER_MS)));
       onWrite();
     }, 30);
     return () => clearInterval(t);

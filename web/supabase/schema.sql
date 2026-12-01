@@ -5,6 +5,7 @@ create table conversations (
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
   title text not null,
   ended_at timestamptz, -- set when the learner ends the chat
+  roadmap jsonb, -- current phase: { number, title, topics, done }
   created_at timestamptz not null default now()
 );
 
@@ -14,6 +15,7 @@ create table messages (
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
   role text not null check (role in ('user', 'tutor')),
   text text not null,
+  diagram jsonb, -- boxes and arrows drawn beside a tutor reply
   created_at timestamptz not null default now()
 );
 
