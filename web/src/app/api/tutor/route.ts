@@ -1,8 +1,20 @@
 import { CONTEXT_TURNS } from "@/lib/context";
 import { cleanPhase, cleanReply, type Roadmap } from "@/lib/lesson";
 
-// Free-tier Gemini models, tried in order: free models are often "busy", so a busy one falls through to the next.
-const MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"];
+// Free-tier Gemini models, best first. Free models are often busy or slow, so a busy one falls through to the next.
+const MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+
+// A model that was busy, rate-limited or slow is skipped for a while, so later replies don't wait on it again.
+// shortcut: remembered per server instance; on Vercel each instance learns separately, use a shared store if that matters
+const restingUntil = new Map<string, number>();
+const RATE_LIMITED_REST = 60_000; // 429: quota for this minute is used up
+const BUSY_REST = 60_000; // 503: overloaded
+const SLOW_REST = 5 * 60_000; // no answer before the timeout
+const QUICK_TIMEOUT = 12_000; // when another model can still be tried
+const LAST_TIMEOUT = 25_000; // the final model gets longer
+
+// Seconds the host may let this route run: covers the worst case of 12 + 12 + 25 s across three models.
+export const maxDuration = 60;
 
 const SYSTEM = `You are acharya.ai, a patient personal teacher. You reply in JSON. "text" is what you write on the page, which appears as handwriting, so write plain sentences only: no markdown, no asterisks, no bullet symbols, no headings, no code fences (write short code inline if you must).
 
@@ -102,18 +114,25 @@ export async function POST(req: Request) {
   // `npm run dev` only: print exactly what Google receives, in the terminal running the app
   if (debug) console.log("\n──── Sent to Gemini ────\n" + JSON.stringify(payload, null, 2));
 
+  const now = Date.now();
+  const ready = MODELS.filter((m) => (restingUntil.get(m) ?? 0) <= now);
+  const order = ready.length ? ready : MODELS; // everything resting: try them all anyway
+  if (debug && ready.length < MODELS.length) console.log(`\n──── resting: ${MODELS.filter((m) => !ready.includes(m)).join(", ")} ────`);
+
   let busy = false;
-  for (const model of MODELS) {
+  for (const [i, model] of order.entries()) {
+    const last = i === order.length - 1;
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: request,
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(last ? LAST_TIMEOUT : QUICK_TIMEOUT),
     }).catch(() => null);
 
-    // timed out, overloaded or rate-limited: try the next model
+    // timed out, overloaded or rate-limited: rest this model and try the next one
     if (!res || res.status === 429 || res.status === 503) {
-      if (debug) console.log(`\n──── ${model} skipped: ${res ? `HTTP ${res.status}` : "timed out"}, trying the next model ────`);
+      restingUntil.set(model, Date.now() + (!res ? SLOW_REST : res.status === 429 ? RATE_LIMITED_REST : BUSY_REST));
+      if (debug) console.log(`\n──── ${model} skipped: ${res ? `HTTP ${res.status}` : "timed out"}, resting it and trying the next model ────`);
       busy ||= res?.status === 429;
       continue;
     }
