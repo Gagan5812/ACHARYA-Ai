@@ -19,8 +19,14 @@ export default function Chat() {
   const chat = useChat();
   const scroller = useRef<HTMLDivElement>(null);
   // stable, so a reply that is mid-writing doesn't restart when the page re-renders
-  const toBottom = useCallback(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }), []);
-  useEffect(toBottom, [toBottom, chat.messages, chat.typing]);
+  // returns nothing on purpose: newer Chrome returns a Promise from scrollTo, and an effect's return value
+  // is called as its cleanup, which crashed the page ("i is not a function") when a question was asked
+  const toBottom = useCallback(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  }, []);
+  useEffect(() => {
+    toBottom();
+  }, [toBottom, chat.messages, chat.typing]);
 
   const title = chat.history.find((c) => c.id === chat.conversationId)?.title ?? "New chat";
 
